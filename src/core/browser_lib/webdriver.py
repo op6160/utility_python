@@ -4,6 +4,9 @@ from selenium.webdriver.chrome.service import Service
 from webdriver_manager.chrome import ChromeDriverManager
 
 from selenium.webdriver.chrome.options import Options
+import platform
+import os
+
 import time
 import random
 from typing import Callable, Any
@@ -43,23 +46,37 @@ def _create_driver_options() -> Options:
 def _run_browser_task(url: str, load_time: int, callback: Callable[[webdriver.Chrome], Any]) -> Any:
     options = _create_driver_options()
     wait_time = random.uniform(float(load_time) * 1.1, float(load_time) * 2.0)
-    
     driver = None
+    
+    # Check arm
+    is_arm = platform.machine().startswith("aarch64") or platform.machine().startswith("arm")
+    
     try:
-        # x86_64 server webdriver-manager
-        service = Service(ChromeDriverManager().install())
-        driver = webdriver.Chrome(service=service, options=options)
-    except OSError as e:
-        # ARM64 server webdriver-manager
-        if e.errno == 8:
-            fallback_service = Service("/usr/bin/chromedriver")
-            driver = webdriver.Chrome(service=fallback_service, options=options)
+        if is_arm:
+            # [ARM64] apt(PPA) installed chromium browser path
+            options.binary_location = "/usr/bin/chromium"
+            
+            # [ARM64] fallback path for chromedriver
+            fallback_path = "/usr/bin/chromedriver"
+            service = Service(fallback_path) if os.path.exists(fallback_path) else Service()
+            
+            driver = webdriver.Chrome(service=service, options=options)
         else:
-            raise e
+            # [x86_64] use webdriver-manager to install chromedriver automatically
+            service = Service(ChromeDriverManager().install())
+            driver = webdriver.Chrome(service=service, options=options)
+            
     except Exception as e:
-        raise e
+        # [ARM64] fallback to default matching if any error occurs in driver creation process
+        try:
+            if is_arm:
+                options.binary_location = "/usr/bin/chromium"
+            driver = webdriver.Chrome(options=options)
+        except Exception:
+            raise e
 
-    with driver:
+    # Browser task execution
+    try:
         driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {
             "source": """
                 Object.defineProperty(navigator, 'webdriver', {
@@ -72,6 +89,11 @@ def _run_browser_task(url: str, load_time: int, callback: Callable[[webdriver.Ch
         time.sleep(wait_time)
         
         return callback(driver)
+        
+    finally:
+        # [ARM64] ensure that the driver is closed after the task is completed
+        if driver:
+            driver.quit()
 
 
 def get_driver_content(url: str, load_time: int = 3) -> str:
