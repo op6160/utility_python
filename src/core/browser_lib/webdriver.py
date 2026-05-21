@@ -1,12 +1,9 @@
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
-
 from webdriver_manager.chrome import ChromeDriverManager
-
 from selenium.webdriver.chrome.options import Options
 import platform
 import os
-
 import time
 import random
 from typing import Callable, Any
@@ -53,13 +50,9 @@ def _run_browser_task(url: str, load_time: int, callback: Callable[[webdriver.Ch
     
     try:
         if is_arm:
-            # [ARM64] apt(PPA) installed chromium browser path
-            options.binary_location = "/usr/bin/chromium"
-            
-            # [ARM64] fallback path for chromedriver
+            # [ARM64] fallback path for chromedriver (경로 강제 옵션 제거)
             fallback_path = "/usr/bin/chromedriver"
             service = Service(fallback_path) if os.path.exists(fallback_path) else Service()
-            
             driver = webdriver.Chrome(service=service, options=options)
         else:
             # [x86_64] use webdriver-manager to install chromedriver automatically
@@ -67,13 +60,7 @@ def _run_browser_task(url: str, load_time: int, callback: Callable[[webdriver.Ch
             driver = webdriver.Chrome(service=service, options=options)
             
     except Exception as e:
-        # [ARM64] fallback to default matching if any error occurs in driver creation process
-        try:
-            if is_arm:
-                options.binary_location = "/usr/bin/chromium"
-            driver = webdriver.Chrome(options=options)
-        except Exception:
-            raise e
+        raise e
 
     # Browser task execution
     try:
@@ -91,7 +78,7 @@ def _run_browser_task(url: str, load_time: int, callback: Callable[[webdriver.Ch
         return callback(driver)
         
     finally:
-        # [ARM64] ensure that the driver is closed after the task is completed
+        # ensure that the driver is closed after the task is completed
         if driver:
             driver.quit()
 
